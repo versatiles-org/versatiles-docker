@@ -109,8 +109,6 @@ Flags take precedence over environment variables, which take precedence over the
 
 | Variable                 | Default                               | Description                                                         |
 |--------------------------|---------------------------------------|---------------------------------------------------------------------|
-| `OCEAN_URL`              | osmdata.openstreetmap.de              | Water polygons zip. See [Water polygons](#-water-polygons).         |
-| `OCEAN_MIRROR`           | [FAU mirror](https://ftp.fau.de/mirrors/openstreetmapdata.com-archive/) | Fallback when `OCEAN_URL` fails: the newest dated folder is used. |
 | `LANGUAGES`              | `extended`                            | `--name_languages` passed to Planetiler: `extended` for the [81 languages](https://github.com/versatiles-org/planetiler-shortbread#names), a comma-separated list of codes (e.g. `en,de,fr`), or both (`extended,tok`). |
 | `EXPERIMENTS`            | `all`                                 | `--shortbread_experiments` value.                                   |
 | `PLANETILER_EXTRA_FLAGS` | *(unset)*                             | Extra Planetiler flags. They come after the flags of `--mode`, so they override them. |
@@ -145,7 +143,7 @@ See Planetiler's [PLANET.md](https://github.com/onthegomap/planetiler/blob/main/
 
 ## 🌍 Planet download
 
-For `--area planet`, Planetiler downloads the ~89 GB planet extract over HTTP by default. With `--torrent` (or `TORRENT=1`) the image instead fetches it via **BitTorrent** using `aria2c` and feeds it to Planetiler with `--osm_path` — usually faster and more reliable. The water polygons are fetched separately (see [below](#-water-polygons)), the Natural Earth country polygons by Planetiler.
+For `--area planet`, Planetiler downloads the ~89 GB planet extract over HTTP by default. With `--torrent` (or `TORRENT=1`) the image instead fetches it via **BitTorrent** using `aria2c` and feeds it to Planetiler with `--osm_path` — usually faster and more reliable. Planetiler fetches the water polygons (see [below](#-water-polygons)) and the Natural Earth country polygons itself.
 
 ```bash
 docker run --rm \
@@ -159,14 +157,9 @@ The pbf is cached under `/app/data/sources/planet-<date>.osm.pbf` (resumable, re
 
 ## 🌊 Water polygons
 
-The `ocean` layer is built from the OSM water polygons (`water-polygons-split-3857.zip`, ~930 MB), which osmdata.openstreetmap.de rebuilds daily. The script fetches them itself before Planetiler runs and caches them at `/app/data/sources/water-polygons-split-3857.zip`:
+The `ocean` layer is built from the [OSM water polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) as GeoParquet (`water_polygons.parquet`, ~790 MB), which Planetiler's CI rebuilds daily at planetiler.onthegomap.com. Planetiler reads it with range requests while rendering, so a region fetches only the parts inside its bounds (Monaco: ~1.6 MB) and the planet the whole file.
 
-1. A cached copy less than a week old is reused.
-2. Otherwise the file is downloaded from `OCEAN_URL` (skipped if the server has nothing newer than the cache).
-3. If that fails, the newest dated folder of `OCEAN_MIRROR` is tried.
-4. If both fail, the cached copy is used with a warning; without one, the run stops.
-
-To force a fresh download, delete the cached file.
+The fetched parts are cached in a sparse file at `/app/data/sources/water_polygons.parquet`. On every run the script passes `--refresh_ocean`, so Planetiler fetches them again only if the remote file has changed. If planetiler.onthegomap.com can't be reached, the run stops.
 
 ---
 
@@ -214,7 +207,7 @@ Without a terminal (`docker logs`, CI), each step prints a start line, a status 
 
 The complete output of all tools, including Planetiler's debug messages, goes to `/app/data/logs/<name>.log`. Planetiler's warnings and errors also appear on the console. If a step fails, the console shows the last lines of the log.
 
-The time estimate for *Rendering tiles* gives each of Planetiler's stages a fixed share, taken from a planet run. For small regions, where the ocean stage takes most of the time, the estimate is rough.
+The time estimate for *Rendering tiles* gives each of Planetiler's stages a fixed share, taken from a planet run. For small regions the estimate is rough.
 
 ---
 

@@ -28,8 +28,6 @@
 #
 # 🌱 ENVIRONMENT VARIABLES (flags take precedence)
 #   AREA, FORMAT, OUTPUT_NAME, INTERACTIVE=1   configuration
-#   OCEAN_URL              water polygons zip (default: osmdata.openstreetmap.de)
-#   OCEAN_MIRROR           fallback with dated folders (default: the FAU mirror)
 #   LANGUAGES              name languages: "extended" (default, 81 languages) or comma-separated codes
 #   EXPERIMENTS            planetiler shortbread_experiments value (default: all)
 #   PLANETILER_EXTRA_FLAGS extra flags passed to planetiler
@@ -99,12 +97,11 @@ PLANET_DATE="${PLANET_DATE:-}"
 PLANET_PBF_BASE="${PLANET_PBF_BASE:-https://planet.osm.org/pbf}"
 PLANET_PBF=""
 
-# OSM water polygons (Planetiler's `ocean` source), fetched by the script before
-# Planetiler runs, with a weekly refresh and a mirror fallback (see
-# fetch_water_polygons). OCEAN_MIRROR holds dated folders of the same file.
-OCEAN_URL="${OCEAN_URL:-https://osmdata.openstreetmap.de/download/water-polygons-split-3857.zip}"
-OCEAN_MIRROR="${OCEAN_MIRROR:-https://ftp.fau.de/mirrors/openstreetmapdata.com-archive}"
-OCEAN_PATH="$DATA_DIR/sources/water-polygons-split-3857.zip"
+# OSM water polygons (Planetiler's `ocean` source) as GeoParquet, which Planetiler
+# reads from planetiler.onthegomap.com with range requests while rendering. It
+# keeps the parts it fetched in a sparse file here, and --refresh_ocean fetches
+# them again when the remote file changed (it is rebuilt daily).
+OCEAN_PATH="$DATA_DIR/sources/water_polygons.parquet"
 # Natural Earth country polygons, for the locale_names experiment.
 COUNTRIES_PATH="$DATA_DIR/sources/ne_10m_admin_0_countries.zip"
 
@@ -153,7 +150,6 @@ ENVIRONMENT (flags take precedence)
   MODE, XMX, JAVA_OPTS                                    memory mode / JVM heap / JVM options
   RENUMBER=1                                              renumber the OSM IDs (off by default)
   TORRENT=1, PLANET_DATE=YYMMDD, PLANET_PBF_BASE          planet download
-  OCEAN_URL, OCEAN_MIRROR                                 water polygons download
   LANGUAGES, EXPERIMENTS,
   PLANETILER_EXTRA_FLAGS                                  tuning
 EOF
@@ -349,8 +345,9 @@ run_logged() {
 #               Their progress lines reach the log at most every 30 seconds.
 #   planetiler  Planetiler's progress lines. A render runs through several
 #               stages, so each one gets a share of the bar, measured from
-#               Planetiler's own planet run (PLANET.md): reading OSM 8%,
-#               processing OSM 45%, sorting 4%, writing tiles 42%, ocean 1%.
+#               Planetiler's own planet run (PLANET.md), in the order they run:
+#               ocean 1%, reading OSM 8%, processing OSM 45%, sorting 4%,
+#               writing tiles 42%.
 #               The first pass reports no percentage, so its progress is the
 #               node count against NODES_EST. Warnings and errors are shown
 #               on the console, except two: Planetiler's memory-mapped files
@@ -363,8 +360,8 @@ progress_filter() {
     local t0=$EPOCHSECONDS line pct=-1 shown=-1 drawn_at=0 printed_at=$EPOCHSECONDS logged_at=0
     local stage="" base=0 share=100 spct=0 n warn=0 clear=""
     ((IS_TTY)) && clear=$'\r\033[K' # a warning replaces the step's line on a terminal
-    local -A shares=([ne_10m_admin_0_countries]=0 [osm_pass1]=8 [osm_pass2]=45 [ocean]=1 [sort]=4 [archive]=42)
-    local -A starts=([ne_10m_admin_0_countries]=0 [osm_pass1]=0 [osm_pass2]=8 [ocean]=53 [sort]=54 [archive]=58)
+    local -A shares=([ne_10m_admin_0_countries]=0 [ocean]=1 [osm_pass1]=8 [osm_pass2]=45 [sort]=4 [archive]=42)
+    local -A starts=([ne_10m_admin_0_countries]=0 [ocean]=0 [osm_pass1]=1 [osm_pass2]=9 [sort]=54 [archive]=58)
     local -A names=([ne_10m_admin_0_countries]="country polygons" [osm_pass1]="reading OSM"
         [osm_pass2]="processing OSM" [ocean]="ocean" [sort]="sorting" [archive]="writing tiles"
         [download]="downloading")
@@ -629,61 +626,6 @@ download_planet_torrent() {
         --continue=true --file-allocation=falloc --summary-interval=10 "$torrent" || step_failed
 }
 
-# Fetch the water polygons into $OCEAN_PATH. Planetiler's --download only fetches
-# a missing file, so a cached copy would never be refreshed (osmdata rebuilds it
-# daily), and it has no fallback when osmdata is down.
-#   • A cached copy less than a week old is kept.
-#   • Otherwise try OCEAN_URL, then the newest dated folder of OCEAN_MIRROR. curl
-#     -R keeps the server's timestamp, so the age check measures the data, and -z
-#     skips the download when the server has nothing newer than the cache.
-#   • If both fail, keep the cached copy with a warning; without one, stop.
-fetch_water_polygons() {
-    require_cmd curl
-    local file="$OCEAN_PATH"
-    mkdir -p "$(dirname "$file")"
-
-    if [[ -f "$file" && -z "$(find "$file" -mmin +$((7 * 24 * 60)))" ]]; then
-        log "Reusing $file (less than a week old)."
-        return
-    fi
-
-    download_water_polygons "$OCEAN_URL" && return
-
-    local newest
-    newest="$(curl -fsS --max-time 30 "$OCEAN_MIRROR/" |
-        grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}/' | sort | tail -n1 || true)"
-    if [[ -n "$newest" ]]; then
-        download_water_polygons "$OCEAN_MIRROR/${newest}water-polygons-split-3857.zip" && return
-    else
-        note "⚠️  Could not list the dated folders of $OCEAN_MIRROR"
-    fi
-
-    [[ -f "$file" ]] || fail "Error: could not download the water polygons, and there is no cached copy."
-    note "⚠️  Could not refresh the water polygons; using the cached copy."
-}
-
-# download_water_polygons <url> → downloads into $OCEAN_PATH via a .part file,
-# so an interrupted download never replaces the cached copy. Returns non-zero
-# on failure.
-download_water_polygons() {
-    local url="$1" file="$OCEAN_PATH" part="$OCEAN_PATH.part" headers="$OCEAN_PATH.headers" newer_than=()
-    [[ -f "$file" ]] && newer_than=(-z "$file")
-    if run_logged "generic:water polygons" curl -fL -R -# --connect-timeout 30 --retry 2 \
-        "${newer_than[@]}" -D "$headers" -o "$part" "$url"; then
-        if [[ "$(awk '/^HTTP/ { s = $2 } END { print s }' "$headers")" == "304" ]]; then
-            log "The cached copy is up to date."
-            rm -f "$part"
-        else
-            mv "$part" "$file"
-        fi
-        rm -f "$headers"
-        return 0
-    fi
-    rm -f "$part" "$headers"
-    note "⚠️  Download failed: $url"
-    return 1
-}
-
 ###########################################################################
 # 🏷️  Output metadata (meta_update arguments)
 ###########################################################################
@@ -898,9 +840,9 @@ run_pipeline() {
     : >"$LOG_FILE"
     local t0=$EPOCHSECONDS
 
-    # Remove the intermediate PMTiles, any renumbered pbf and an interrupted
-    # water polygons download on exit, and end an open step line.
-    trap '((STEP_OPEN)) && printf "\n"; rm -f "${intermediate:-}" "${renumbered:-}" "$OCEAN_PATH.part" "$OCEAN_PATH.headers"' EXIT
+    # Remove the intermediate PMTiles and any renumbered pbf on exit, and end an
+    # open step line.
+    trap '((STEP_OPEN)) && printf "\n"; rm -f "${intermediate:-}" "${renumbered:-}"' EXIT
 
     echo "VersaTiles Planetiler: $AREA, $FORMAT, $MODE mode"
     echo "   Result: $osm_file"
@@ -932,13 +874,13 @@ run_pipeline() {
     STEP_TOTAL=$((3 + (RENUMBER != 0)))
 
     ###########################################################################
-    # 1) Download: all inputs are fetched first, so that their sizes are known
-    #    before the long steps. Planetiler's --download only fetches missing
-    #    sources, so it runs only when the .osm.pbf or the country polygons are
-    #    missing; the water polygons come from fetch_water_polygons.
+    # 1) Download: the .osm.pbf and the country polygons are fetched first, so
+    #    that their sizes are known before the long steps. Planetiler's
+    #    --download only fetches missing sources, so it runs only when one of
+    #    them is missing. The water polygons are read while rendering (see
+    #    OCEAN_PATH).
     ###########################################################################
     step_begin "Downloading sources"
-    fetch_water_polygons
 
     local src_pbf="$DATA_DIR/sources/$AREA.osm.pbf"
     if [[ "$TORRENT" == "1" && "$AREA" == "planet" ]]; then
@@ -1006,6 +948,7 @@ run_pipeline() {
         --output="$intermediate" \
         --osm_path="$osm_pbf" \
         --ocean_path="$OCEAN_PATH" \
+        --refresh_ocean \
         --ne_10m_admin_0_countries_path="$COUNTRIES_PATH" \
         $PLANETILER_EXTRA_FLAGS || step_failed
     step_end "$(human_size "$(stat -c %s "$intermediate")")"
