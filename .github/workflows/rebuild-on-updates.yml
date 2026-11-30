@@ -45,7 +45,7 @@ jobs:
       # The arm64 variants run in emulation. Alpine builds each architecture's
       # packages separately, so an update can reach arm64 first, or amd64.
       - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Check the published images
         id: check
