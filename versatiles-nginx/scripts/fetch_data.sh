@@ -52,7 +52,7 @@ require TILE_SOURCES "comma-separated list of *.versatiles, *.mbtiles or *.pmtil
 
 # Validate BBOX format (expected: "lng_min,lat_min,lng_max,lat_max")
 if [ -n "${BBOX:-}" ]; then
-    if ! echo "$BBOX" | grep -Eq '^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$'; then
+    if ! grep -Eq '^-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?,-?[0-9]+(\.[0-9]+)?$' <<<"$BBOX"; then
         log "Malformed BBOX: '$BBOX'. Expected 'lng_min,lat_min,lng_max,lat_max'." ERROR
         exit 1
     fi
