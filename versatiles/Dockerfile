@@ -24,7 +24,7 @@ RUN ./download_versatiles_binary.sh "${TARGETPLATFORM}-gnu" "${VERSATILES_VERSIO
 ###############################################################################
 
 # ==== 1. Alpine (musl) =======================================================
-FROM alpine:3.24 AS versatiles-alpine
+FROM alpine:3.25 AS versatiles-alpine
 LABEL maintainer="Michael Kreil <versatiles@michael-kreil.de>"
 LABEL org.opencontainers.image.source="https://github.com/versatiles-org/versatiles-docker"
 # BUILD_DATE changes daily, so this upgrade isn't reused from the cache.
