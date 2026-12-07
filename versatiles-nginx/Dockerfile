@@ -9,7 +9,7 @@ ARG VERSATILES_VERSION
 RUN ./download_versatiles_binary.sh "${TARGETPLATFORM}-musl" "${VERSATILES_VERSION}"
 
 # ---------- runtime stage ----------
-FROM alpine:3.24 AS versatiles-nginx
+FROM alpine:3.25 AS versatiles-nginx
 LABEL maintainer="Michael Kreil <versatiles@michael-kreil.de>"
 LABEL org.opencontainers.image.source="https://github.com/versatiles-org/versatiles-docker"
 
