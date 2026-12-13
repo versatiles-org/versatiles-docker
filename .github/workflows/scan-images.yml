@@ -15,9 +15,10 @@ name: Scan Images
 # Only CRITICAL and HIGH findings with an available fix fail the job, since
 # those are the ones a rebuild or an update can resolve. A failed scheduled
 # run sends GitHub's failure email; the findings themselves are listed under
-# Security → Code scanning, one category per image. To accept a finding,
-# add its ID to a `.trivyignore` file in the repository root with a comment
-# saying why.
+# Security → Code scanning, one category per image. Don't print them in the
+# log: this repo is public, and so are its logs, while code scanning is not.
+# To accept a finding, add its ID to a `.trivyignore` file in the repository
+# root with a comment saying why.
 # -----------------------------------------------------------------------------
 
 on:
@@ -66,7 +67,6 @@ jobs:
       # installs Trivy itself, in the version given here; Dependabot doesn't
       # update it, so bump it by hand, also in ci.yml.
       - name: Scan image
-        id: scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.76.2
@@ -89,20 +89,3 @@ jobs:
         with:
           sarif_file: trivy-results.sarif
           category: trivy-image-${{ matrix.image }}-${{ matrix.tag }}
-
-      # SARIF isn't readable in the log, so on failure print the same findings
-      # as a table. Trivy is already installed, in the version above, and its
-      # database cached.
-      - name: List findings
-        if: always() && steps.scan.outcome == 'failure'
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          image-ref: ghcr.io/versatiles-org/${{ matrix.image }}:${{ matrix.tag }}
-          scanners: vuln
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          format: table
-          exit-code: '0'
-          timeout: 15m
-          skip-setup-trivy: true
