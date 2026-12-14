@@ -45,7 +45,7 @@ RUN git init -q && \
 # VersaTiles Binary Builder
 ###############################################################################
 
-FROM --platform=$BUILDPLATFORM curlimages/curl:8.23.0 AS builder-versatiles
+FROM --platform=$BUILDPLATFORM curlimages/curl:8.24.0 AS builder-versatiles
 ARG TARGETPLATFORM
 WORKDIR /app
 COPY ./scripts/download_versatiles_binary.sh .
