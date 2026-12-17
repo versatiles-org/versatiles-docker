@@ -586,6 +586,14 @@ mode_flags() {
     printf '%s' "--storage=$storage --nodemap_type=$nodemap"
 }
 
+# Whether EXPERIMENTS turns on locale_names, read the way the Shortbread profile
+# reads it. Only then does Planetiler know the country polygons and their path
+# option; newer versions stop on an option they don't know.
+uses_countries() {
+    local tokens=",${EXPERIMENTS//[[:space:]]/},"
+    [[ "${tokens,,}" == *,all,* || "${tokens,,}" == *,locale_names,* ]]
+}
+
 # Size of the newest planet .osm.pbf in bytes, from a HEAD request; empty (and
 # non-zero) when the server cannot be reached.
 planet_pbf_size() {
@@ -875,7 +883,8 @@ run_pipeline() {
 
     ###########################################################################
     # 1) Download: the .osm.pbf and the country polygons are fetched first, so
-    #    that their sizes are known before the long steps. Planetiler's
+    #    that their sizes are known before the long steps. Planetiler only
+    #    fetches the polygons if it is told the experiments. Its
     #    --download only fetches missing sources, so it runs only when one of
     #    them is missing. The water polygons are read while rendering (see
     #    OCEAN_PATH): --only_download fetches every source whole, except those
@@ -894,13 +903,15 @@ run_pipeline() {
     if [[ "$src_pbf" != "${PLANET_PBF:-}" && -f "$src_pbf" ]]; then
         note "♻️  Using the cached $(basename "$src_pbf") from $(date -r "$src_pbf" +%Y-%m-%d); delete it to download a fresh copy."
     fi
-    if [[ ! -f "$src_pbf" || ! -f "$COUNTRIES_PATH" ]]; then
+    local countries_args=()
+    uses_countries && countries_args=(--ne_10m_admin_0_countries_path="$COUNTRIES_PATH")
+    if [[ ! -f "$src_pbf" ]] || { uses_countries && [[ ! -f "$COUNTRIES_PATH" ]]; }; then
         # shellcheck disable=SC2086
         run_logged planetiler java $JAVA_OPTS -jar "$PLANETILER_JAR" shortbread-1.1 \
             --area="$AREA" --download --only_download \
             --osm_path="$src_pbf" \
             --ocean_path="$OCEAN_PATH" --download_ocean=streaming \
-            --ne_10m_admin_0_countries_path="$COUNTRIES_PATH" \
+            --shortbread_experiments="$EXPERIMENTS" "${countries_args[@]}" \
             $PLANETILER_EXTRA_FLAGS || step_failed
     fi
     [[ -f "$src_pbf" ]] || fail "Error: the OSM input $src_pbf is missing after the download."
@@ -951,7 +962,7 @@ run_pipeline() {
         --osm_path="$osm_pbf" \
         --ocean_path="$OCEAN_PATH" \
         --refresh_ocean \
-        --ne_10m_admin_0_countries_path="$COUNTRIES_PATH" \
+        "${countries_args[@]}" \
         $PLANETILER_EXTRA_FLAGS || step_failed
     step_end "$(human_size "$(stat -c %s "$intermediate")")"
     summarize_big_tiles
