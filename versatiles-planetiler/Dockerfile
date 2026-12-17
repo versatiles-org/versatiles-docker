@@ -77,6 +77,10 @@ RUN apt-get update -y && \
         tini && \
     rm -rf /var/lib/apt/lists/*
 
+# The Ubuntu base image ships the service manager pebble outside of any package,
+# so the upgrade above never updates it. Nothing here uses it.
+RUN rm -f /usr/bin/pebble
+
 # Add Planetiler (from builder)
 COPY --from=builder-planetiler /planetiler.jar /opt/planetiler/planetiler.jar
 
