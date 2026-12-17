@@ -133,7 +133,7 @@ OPTIONS
   --mode <disk|memory>     How Planetiler keeps its temporary data: "disk"
                            (default) in memory-mapped files, ~0.5× the .osm.pbf
                            size + 3 GB of RAM; "memory" on the Java heap, faster,
-                           ~1.7× + 3 GB. The run stops if the RAM is too small.
+                           ~1.2× + 3 GB. The run stops if the RAM is too small.
   --xmx <SIZE>             Override the Java heap that --mode derives, e.g. 20g.
   --torrent                For --area planet: download the planet .osm.pbf via
                            BitTorrent (aria2) and feed it to Planetiler. Faster
@@ -346,24 +346,22 @@ run_logged() {
 #   planetiler  Planetiler's progress lines. A render runs through several
 #               stages, so each one gets a share of the bar, measured from
 #               Planetiler's own planet run (PLANET.md), in the order they run:
-#               ocean 1%, reading OSM 8%, processing OSM 45%, sorting 4%,
-#               writing tiles 42%.
+#               ocean 1%, reading OSM 8%, processing OSM 47%, writing tiles
+#               44%.
 #               The first pass reports no percentage, so its progress is the
 #               node count against NODES_EST. Warnings and errors are shown
-#               on the console, except two: Planetiler's memory-mapped files
-#               warning, which assumes 9.5 billion node IDs for every file
-#               (check_memory checks the RAM instead), and its warning for
-#               every tile over 1 MB, which summarize_big_tiles sums up once.
+#               on the console, except its warning for every tile over 1 MB,
+#               which summarize_big_tiles sums up once.
 progress_filter() {
     local mode="${1%%:*}" detail=""
     [[ "$1" == *:* ]] && detail="${1#*:}"
     local t0=$EPOCHSECONDS line pct=-1 shown=-1 drawn_at=0 printed_at=$EPOCHSECONDS logged_at=0
     local stage="" base=0 share=100 spct=0 n warn=0 clear=""
     ((IS_TTY)) && clear=$'\r\033[K' # a warning replaces the step's line on a terminal
-    local -A shares=([ne_10m_admin_0_countries]=0 [ocean]=1 [osm_pass1]=8 [osm_pass2]=45 [sort]=4 [archive]=42)
-    local -A starts=([ne_10m_admin_0_countries]=0 [ocean]=0 [osm_pass1]=1 [osm_pass2]=9 [sort]=54 [archive]=58)
+    local -A shares=([ne_10m_admin_0_countries]=0 [ocean]=1 [osm_pass1]=8 [osm_pass2]=47 [archive]=44)
+    local -A starts=([ne_10m_admin_0_countries]=0 [ocean]=0 [osm_pass1]=1 [osm_pass2]=9 [archive]=56)
     local -A names=([ne_10m_admin_0_countries]="country polygons" [osm_pass1]="reading OSM"
-        [osm_pass2]="processing OSM" [ocean]="ocean" [sort]="sorting" [archive]="writing tiles"
+        [osm_pass2]="processing OSM" [ocean]="ocean" [archive]="writing tiles"
         [download]="downloading")
     local re_line='^[0-9:]+ (INF|DEB|WAR|ERR)( \[([a-z0-9_]+)(:[^]]*)?\])? - (.*)$'
     local re_count='([0-9.]+)([kMBT]?)'
@@ -381,8 +379,7 @@ progress_filter() {
                 local level="${BASH_REMATCH[1]}" st="${BASH_REMATCH[3]}" msg="${BASH_REMATCH[5]}"
                 warn=0
                 if [[ "$level" == WAR || "$level" == ERR ]]; then
-                    if [[ "$msg" == *"memory-mapped files for node locations"* ||
-                        "$msg" =~ ^\{x=[0-9]+\ y=[0-9]+\ z=[0-9]+\}\ [0-9]+kb\ uncompressed$ ]]; then
+                    if [[ "$msg" =~ ^\{x=[0-9]+\ y=[0-9]+\ z=[0-9]+\}\ [0-9]+kb\ uncompressed$ ]]; then
                         warn=2
                     else
                         warn=1
@@ -407,8 +404,7 @@ progress_filter() {
                         spct="$n"
                     elif [[ "$st" == osm_pass2 && "$msg" =~ blocks:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]] ||
                         [[ "$st" == archive && "$msg" =~ features:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]] ||
-                        [[ "$st" == sort && "$msg" =~ chunks:\ \[\ *[0-9]+\ /\ *[0-9]+\ +([0-9]+)% ]] ||
-                        [[ "$st" != osm_pass2 && "$st" != archive && "$st" != sort &&
+                        [[ "$st" != osm_pass2 && "$st" != archive &&
                         "$msg" =~ [a-z_]+:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]]; then
                         spct=$((10#${BASH_REMATCH[1]}))
                     fi
@@ -478,14 +474,14 @@ draw_progress() {
 #   disk    Planetiler keeps node locations and multipolygon geometries in
 #           memory-mapped files (--storage=mmap); free RAM caches them.
 #   memory  Planetiler keeps them on the Java heap (--storage=ram): faster,
-#           but needs about three times as much RAM.
+#           but needs about twice as much RAM.
 # The estimates scale with the size of the .osm.pbf, like Planetiler's own
 # checks (PLANET.md, Planetiler.checkMemory):
 #   disk    heap 0.3× pbf + 2 GB (the Shortbread profile's estimate), plus
 #           0.2× pbf as page cache and 1 GB for the JVM     → 0.5× pbf + 3 GB
-#   memory  heap 1.7× pbf + 2 GB (node locations, multipolygon geometries and
-#           the profile come to ~1.5× pbf; PLANET.md gives a 67 GB planet a
-#           110 GB heap), plus 1 GB for the JVM             → 1.7× pbf + 3 GB
+#   memory  heap 1.2× pbf + 2 GB (node locations 0.5×, multipolygon geometries
+#           0.15× and the profile 0.3× come to ~0.95× pbf; the rest is
+#           headroom), plus 1 GB for the JVM                → 1.2× pbf + 3 GB
 #   osmium renumber: keeps the old node IDs (8 bytes each) in a std::vector
 #           that doubles its capacity when full, so its last doubling asks
 #           for 8 bytes × the next power of two above the node count, while
@@ -493,7 +489,7 @@ draw_progress() {
 #           Planetiler's ratio (7.5 billion nodes in a 66.7 GB planet).
 #                                                           → 8 × 2^⌈log2 nodes⌉ + 2 GB
 # For the 89 GB planet of October 2026 (binary GB, ~10.7 billion nodes): disk
-# ~48 GB, memory ~154 GB, renumber ~130 GB.
+# ~48 GB, memory ~110 GB, renumber ~130 GB.
 GIB=1073741824
 
 # to_bytes <size> → bytes, for a JVM-style size such as "20g", "512m" or "1t".
@@ -532,7 +528,7 @@ plan_memory() {
     local pbf="$1" mode="$2" override
     override="$(heap_override_bytes)"
     if [[ "$mode" == "memory" ]]; then
-        HEAP_BYTES="${override:-$(awk -v p="$pbf" 'BEGIN { printf "%.0f", 1.7 * p + 2 * 1073741824 }')}"
+        HEAP_BYTES="${override:-$(awk -v p="$pbf" 'BEGIN { printf "%.0f", 1.2 * p + 2 * 1073741824 }')}"
         NEED_BYTES=$((HEAP_BYTES + GIB))
     else
         HEAP_BYTES="${override:-$(awk -v p="$pbf" 'BEGIN { printf "%.0f", 0.3 * p + 2 * 1073741824 }')}"
@@ -569,21 +565,13 @@ check_memory() {
     fi
 }
 
-# Planetiler flags for MODE. The node map is a plain array indexed by node ID
-# where the IDs are dense, i.e. renumbered; its size follows the highest node
-# ID (~110 GB for real OSM IDs, which reach 13.7 billion). In disk mode, that
-# array also suits the planet, which uses nearly every ID, and a memory-mapped
-# file only takes disk space where it is written. Everything else gets a
-# sparse array, whose size follows the node count. (On Docker Desktop, a host
-# folder does not keep the array's file sparse, so even Monaco would write
-# tens of GB.)
+# Planetiler flags for MODE. The compact node map takes ~4.5 bytes per node
+# however high the node IDs are, so it suits every area, renumbered or not. The
+# only other type, array, takes 8 bytes × the highest node ID (~110 GB).
 mode_flags() {
-    local storage=mmap nodemap=sparsearray
+    local storage=mmap
     [[ "$MODE" == "memory" ]] && storage=ram
-    if [[ "$RENUMBER" != "0" ]] || [[ "$MODE" != "memory" && "$AREA" == "planet" ]]; then
-        nodemap=array
-    fi
-    printf '%s' "--storage=$storage --nodemap_type=$nodemap"
+    printf '%s' "--storage=$storage --nodemap_type=compact"
 }
 
 # Whether EXPERIMENTS turns on locale_names, read the way the Shortbread profile
@@ -788,7 +776,7 @@ run_wizard() {
     else
         echo "  This container has ${MEM_HUMAN} GB of RAM. Each mode needs, relative to the .osm.pbf:" >&2
         echo "    [d]isk   — temporary data in memory-mapped files:  ~0.5× its size + 3 GB" >&2
-        echo "    [m]emory — temporary data on the Java heap, faster: ~1.7× its size + 3 GB" >&2
+        echo "    [m]emory — temporary data on the Java heap, faster: ~1.2× its size + 3 GB" >&2
         echo "  The RAM is checked once the .osm.pbf is downloaded." >&2
     fi
     mode="$(ask "Processing mode — [d]isk or [m]emory? (default: ${default_mode}): " "$default_mode")"

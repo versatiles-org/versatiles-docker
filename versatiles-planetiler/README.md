@@ -125,13 +125,15 @@ Choose a mode with `--mode` / `MODE`, or in the wizard:
 | Mode             | Planetiler flags                       | Java heap            | RAM needed           | Planet (89 GB pbf, Oct 2026) |
 |------------------|----------------------------------------|----------------------|----------------------|------------------------------|
 | `disk` (default) | `--storage=mmap`                       | 0.3× pbf size + 2 GB | 0.5× pbf size + 3 GB | ~48 GB                       |
-| `memory`         | `--storage=ram`                        | 1.7× pbf size + 2 GB | 1.7× pbf size + 3 GB | ~154 GB                      |
+| `memory`         | `--storage=ram`                        | 1.2× pbf size + 2 GB | 1.2× pbf size + 3 GB | ~110 GB                      |
 
 Sizes are binary (1 GB = 1024³ bytes), as Docker and the JVM count them.
 
-In **disk** mode, Planetiler keeps node locations and multipolygon geometries in memory-mapped files, and the RAM beyond the Java heap serves as page cache for them. In **memory** mode they stay on the Java heap, which is faster but needs about three times as much RAM. The wizard shows both figures for the planet and suggests memory mode when it fits.
+In **disk** mode, Planetiler keeps node locations and multipolygon geometries in memory-mapped files, and the RAM beyond the Java heap serves as page cache for them. In **memory** mode they stay on the Java heap, which is faster but needs about twice as much RAM. The wizard shows both figures for the planet and suggests memory mode when it fits.
 
-**Renumbering** (`--renumber`, off by default) keeps all old node IDs in a list that doubles in size when full, so it needs 8 bytes × the next power of two above the node count, plus 2 GB — for the planet (~10.7 billion nodes) ~130 GB, more than disk mode itself. If it doesn't fit but Planetiler does, renumbering is skipped with a notice; the tiles are the same, only slightly larger. The node map is a plain array indexed by node ID (`--nodemap_type=array`) for renumbered input and for the planet in disk mode; its size follows the highest node ID, ~110 GB for real OSM IDs. Everything else uses `--nodemap_type=sparsearray`, whose size follows the node count.
+**Renumbering** (`--renumber`, off by default) keeps all old node IDs in a list that doubles in size when full, so it needs 8 bytes × the next power of two above the node count, plus 2 GB — for the planet (~10.7 billion nodes) ~130 GB, more than disk mode itself. If it doesn't fit but Planetiler does, renumbering is skipped with a notice; the tiles are the same, only slightly larger.
+
+The **node map** is compressed (`--nodemap_type=compact`) and takes ~4.5 bytes per node, ~45 GB for the planet.
 
 **Overrides:** `--xmx 40g` / `XMX=40g`, or `-Xmx` in `JAVA_OPTS`, replaces the derived heap; the check then uses that heap. Storage flags in `PLANETILER_EXTRA_FLAGS` override the mode's, but the check still assumes the mode's.
 
