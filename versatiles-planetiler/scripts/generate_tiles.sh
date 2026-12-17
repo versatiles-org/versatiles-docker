@@ -301,7 +301,8 @@ step_failed() {
     printf '[%d/%d] %s ✗ failed after %s\n' "$STEP_N" "$STEP_TOTAL" "$STEP_LABEL" "$took" >&2
     STEP_OPEN=0
     echo "Last lines of the log $LOG_FILE:" >&2
-    tail -n 20 "$LOG_FILE" | sed 's/^/  /' >&2
+    # without stack traces, which would push the error itself out of sight
+    tail -n 200 "$LOG_FILE" | grep -v $'^\tat ' | tail -n 20 | sed 's/^/  /' >&2
     exit 1
 }
 
@@ -343,7 +344,8 @@ run_logged() {
 # line breaks and terminal escape codes are dropped. Modes:
 #   generic     the last "NN%" in a line: curl -#, aria2c, osmium, versatiles.
 #               Their progress lines reach the log at most every 30 seconds.
-#   planetiler  Planetiler's progress lines. A render runs through several
+#   planetiler  Planetiler's progress lines. A download's progress is that of
+#               the .osm.pbf, by far the largest. A render runs through several
 #               stages, so each one gets a share of the bar, measured from
 #               Planetiler's own planet run (PLANET.md), in the order they run:
 #               ocean 1%, reading OSM 8%, processing OSM 47%, writing tiles
@@ -363,7 +365,10 @@ progress_filter() {
     local -A names=([ne_10m_admin_0_countries]="country polygons" [osm_pass1]="reading OSM"
         [osm_pass2]="processing OSM" [ocean]="ocean" [archive]="writing tiles"
         [download]="downloading")
-    local re_line='^[0-9:]+ (INF|DEB|WAR|ERR)( \[([a-z0-9_]+)(:[^]]*)?\])? - (.*)$'
+    # "0:01:23 [osm_pass2]  nodes: …" or "0:01:23 WAR [archive:encode] …"
+    local re_line='^[0-9]+:[0-9:]+( (WAR|ERR))?( \[([a-z0-9_]+)(:[^]]*)?\])? +(.*)$'
+    # "    osm    download: [  14MB  15% 3.1MB/s ]"
+    local re_download='^ +osm +download: \[ *[0-9.]+[kMGTB]* +([0-9]+)%'
     local re_count='([0-9.]+)([kMBT]?)'
     stdbuf -oL tr '\r' '\n' |
         sed -u -E 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?//g' |
@@ -376,7 +381,7 @@ progress_filter() {
             if [[ "$mode" == generic ]]; then
                 [[ "$line" =~ ([0-9]+)(\.[0-9]+)?%[^%]*$ ]] && pct=$((10#${BASH_REMATCH[1]}))
             elif [[ "$line" =~ $re_line ]]; then
-                local level="${BASH_REMATCH[1]}" st="${BASH_REMATCH[3]}" msg="${BASH_REMATCH[5]}"
+                local level="${BASH_REMATCH[2]}" st="${BASH_REMATCH[4]}" msg="${BASH_REMATCH[6]}"
                 warn=0
                 if [[ "$level" == WAR || "$level" == ERR ]]; then
                     if [[ "$msg" =~ ^\{x=[0-9]+\ y=[0-9]+\ z=[0-9]+\}\ [0-9]+kb\ uncompressed$ ]]; then
@@ -405,11 +410,14 @@ progress_filter() {
                     elif [[ "$st" == osm_pass2 && "$msg" =~ blocks:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]] ||
                         [[ "$st" == archive && "$msg" =~ features:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]] ||
                         [[ "$st" != osm_pass2 && "$st" != archive &&
-                        "$msg" =~ [a-z_]+:\ \[\ *[0-9.]+[kMBT]?\ +([0-9]+)% ]]; then
+                        "$msg" =~ [a-z_]+:\ \[\ *[0-9.]+[kMGTB]*\ +([0-9]+)% ]]; then
                         spct=$((10#${BASH_REMATCH[1]}))
                     fi
                     pct=$((base + share * spct / 100))
                 fi
+            elif [[ "$line" =~ $re_download ]]; then
+                spct=$((10#${BASH_REMATCH[1]})) # keeps the next "[download] in progress:" line at this value
+                pct=$((base + share * spct / 100))
             elif ((warn == 1)) && [[ -n "$line" && "$line" != WARNING:* ]]; then
                 printf '%s      %s\n' "$clear" "$line"
                 shown=-2
@@ -439,7 +447,7 @@ summarize_big_tiles() {
     note "⚠️  $count tiles are over 1 MB uncompressed. The biggest (gzipped, largest layer uncompressed):"
     while read -r coord size layer; do
         note "    $coord ${size//[()]/} ${layer//[()]/}"
-    done < <(sed -n '/Biggest tiles (gzipped)/,/ - /p' "$LOG_FILE" |
+    done < <(sed -n '/Biggest tiles (gzipped)/,/^[0-9]*:[0-9:]* /p' "$LOG_FILE" |
         awk '/^[0-9]+\. / { print $2, $3, $NF }' | head -n 3)
     note "    Details: \"Biggest tiles\" and \"Max tile sizes\" in the log."
 }
@@ -896,7 +904,7 @@ run_pipeline() {
     if [[ ! -f "$src_pbf" ]] || { uses_countries && [[ ! -f "$COUNTRIES_PATH" ]]; }; then
         # shellcheck disable=SC2086
         run_logged planetiler java $JAVA_OPTS -jar "$PLANETILER_JAR" shortbread-1.1 \
-            --area="$AREA" --download --only_download \
+            --area="$AREA" --download --only_download --verbose \
             --osm_path="$src_pbf" \
             --ocean_path="$OCEAN_PATH" --download_ocean=streaming \
             --shortbread_experiments="$EXPERIMENTS" "${countries_args[@]}" \
@@ -943,6 +951,7 @@ run_pipeline() {
         --area="$AREA" \
         --download \
         --force \
+        --verbose \
         $(mode_flags) \
         --name_languages="$LANGUAGES" \
         --shortbread_experiments="$EXPERIMENTS" \

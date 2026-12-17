@@ -70,13 +70,19 @@ if $needs_testing; then
     output=$(docker run --rm "$NAME:latest" 2>&1 || true)
     assert_contains "$NAME: usage hint" "$output" "No configuration provided"
 
-    # A region must fetch only its part of the ~790 MB water polygons (#72).
-    # They are cached in a sparse file, so count the disk space it takes up.
-    # The render's output goes to stderr, so that only the size is captured.
+    # The last line of the output is the disk space of the cached water polygons.
     echo "  🧪 Rendering Monaco"
-    ocean_kb=$(docker run --rm --entrypoint bash "$NAME:latest" -c \
-        'generate_tiles --area monaco >&2 && du -k /app/data/sources/water_polygons.parquet | cut -f1')
-    assert_max "$NAME: Monaco fetches only its part of the water polygons (KB)" "$ocean_kb" 20000
+    output=$(docker run --rm -t --entrypoint bash "$NAME:latest" -c \
+        'generate_tiles --area monaco && du -k /app/data/sources/water_polygons.parquet | cut -f1' | tr -d '\r') ||
+        _fail "$NAME: Monaco renders" "$output"
+
+    # The progress bar depends on the format of Planetiler's log. It is only
+    # drawn on a terminal, hence -t.
+    assert_contains "$NAME: progress bar follows Planetiler's log" "$output" "100% · writing tiles"
+
+    # A region must fetch only its part of the ~790 MB water polygons (#72).
+    # They are cached in a sparse file, so this is the disk space it takes up.
+    assert_max "$NAME: Monaco fetches only its part of the water polygons (KB)" "${output##*$'\n'}" 20000
 
     print_test_summary
 fi
