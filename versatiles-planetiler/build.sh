@@ -5,7 +5,7 @@
 # ────
 #  1. Build a host-architecture image (`--load`) so we can smoke-test it locally
 #     unless the user asked for `--push` *without* tests.
-#  2. Optionally run a quick container-starts smoke-test (`--testing` flag).
+#  2. Optionally run a smoke-test, which also renders Monaco (`--testing` flag).
 #  3. Optionally build & push the real multi-arch image (`--push` flag).
 #
 # Flags are parsed by utils.sh → parse_arguments.
@@ -69,6 +69,14 @@ if $needs_testing; then
     # With no arguments and no TTY the container must print a usage hint and exit 1.
     output=$(docker run --rm "$NAME:latest" 2>&1 || true)
     assert_contains "$NAME: usage hint" "$output" "No configuration provided"
+
+    # A region must fetch only its part of the ~790 MB water polygons (#72).
+    # They are cached in a sparse file, so count the disk space it takes up.
+    # The render's output goes to stderr, so that only the size is captured.
+    echo "  🧪 Rendering Monaco"
+    ocean_kb=$(docker run --rm --entrypoint bash "$NAME:latest" -c \
+        'generate_tiles --area monaco >&2 && du -k /app/data/sources/water_polygons.parquet | cut -f1')
+    assert_max "$NAME: Monaco fetches only its part of the water polygons (KB)" "$ocean_kb" 20000
 
     print_test_summary
 fi

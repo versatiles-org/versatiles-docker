@@ -86,6 +86,16 @@ assert_min_size() {
     fi
 }
 
+# assert_max <description> <actual> <max>
+assert_max() {
+    local desc="$1" actual="$2" max="$3"
+    if [[ "$actual" =~ ^[0-9]+$ ]] && ((actual <= max)); then
+        _pass "$desc: $actual"
+    else
+        _fail "$desc" "expected a number up to $max, got '$actual'"
+    fi
+}
+
 ###############################################################################
 # Timing
 ###############################################################################

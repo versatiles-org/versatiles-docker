@@ -878,7 +878,8 @@ run_pipeline() {
     #    that their sizes are known before the long steps. Planetiler's
     #    --download only fetches missing sources, so it runs only when one of
     #    them is missing. The water polygons are read while rendering (see
-    #    OCEAN_PATH).
+    #    OCEAN_PATH): --only_download fetches every source whole, except those
+    #    set to streaming, which it skips.
     ###########################################################################
     step_begin "Downloading sources"
 
@@ -897,7 +898,8 @@ run_pipeline() {
         # shellcheck disable=SC2086
         run_logged planetiler java $JAVA_OPTS -jar "$PLANETILER_JAR" shortbread-1.1 \
             --area="$AREA" --download --only_download \
-            --osm_path="$src_pbf" --ocean_path="$OCEAN_PATH" \
+            --osm_path="$src_pbf" \
+            --ocean_path="$OCEAN_PATH" --download_ocean=streaming \
             --ne_10m_admin_0_countries_path="$COUNTRIES_PATH" \
             $PLANETILER_EXTRA_FLAGS || step_failed
     fi
