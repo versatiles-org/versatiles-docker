@@ -2,7 +2,7 @@
 
 
 A minimal, lightweight, production-ready Docker image for [VersaTiles](https://github.com/versatiles-org/versatiles-rs) with [GDAL](https://gdal.org/) support.  
-This enables the VPL operation [`from_gdal_raster`](https://github.com/versatiles-org/versatiles-rs/tree/main/versatiles_pipeline#from_gdal_raster), allowing VersaTiles to read raster formats such as GeoTIFF, JPEG2000, and others.
+This enables the VPL operation [`from_gdal_raster`](https://versatiles.org/versatiles-rs/vpl/from_gdal_raster.html), allowing VersaTiles to read raster formats such as GeoTIFF, JPEG2000, and others.
 
 The image contains VersaTiles and the GDAL library it uses, not GDAL's command-line tools such as `gdalinfo` or `ogr2ogr`. For those, use one of [GDAL's own images](https://github.com/OSGeo/gdal/pkgs/container/gdal).
 
