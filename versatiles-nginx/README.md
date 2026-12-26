@@ -69,8 +69,11 @@ The container needs **one** bind‑mount at `/data`:
  └─ tiles/          tile archives
 ```
 
-VersaTiles runs as the unprivileged user `vs`, with uid and gid `10001`. At every
-start the container makes `/data` and everything in it owned by them. The ids
+VersaTiles and the downloads run as the unprivileged user `vs`, with uid and gid
+`10001`. At every start the container makes `frontend/`, `static/` and `tiles/`
+with everything in them owned by `vs`, and `/data` itself, `certificates/` and
+`log/` owned by root. Symlinks aren't followed, so `vs` must be able to read the
+file a link points to. The ids
 are fixed when the image is built; setting `UID` or `GID` when running it
 changes nothing.
 

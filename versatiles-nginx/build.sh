@@ -125,6 +125,37 @@ if $needs_testing; then
     assert_eq "$NAME: tiles over HTTPS" "$output" '["chioggia"]'
     stop_container
 
+    # Owners in /data. A volume rather than a folder of the host, as Docker
+    # Desktop doesn't enforce owners there. Everything starts out owned by vs,
+    # and must end up with vs owning only what it serves from.
+    echo "  🧪 Owners in /data: $NAME:latest"
+    volume=$(docker volume create)
+    docker run --rm --entrypoint sh -v "$dir:/from:ro" -v "$volume:/data" "$NAME:latest" -c '
+        cp -R /from/certificates /from/tiles /data/
+        ln -s /data/certificates/live/example.com/privkey.pem /data/tiles/link
+        chown -R vs:vs /data
+        chmod 777 /data'
+    start_http_container "$NAME:latest" -v "$volume:/data" \
+        -e DOMAIN=example.com,www.example.com -e EMAIL=test@example.com -e FRONTEND=tiny \
+        -e TILE_SOURCES=chioggia.versatiles
+    wait_for_http "http://127.0.0.1:${HOST_PORT}/tiles/index.json" 90
+    owners=$(docker exec "$CONTAINER_ID" sh -c 'cd /data && stat -c "%n:%U" . certificates \
+        certificates/live/example.com/privkey.pem frontend frontend/frontend-tiny.br.tar log static tiles' | tr '\n' ' ')
+    assert_eq "$NAME: owners" "$owners" ".:root certificates:root certificates/live/example.com/privkey.pem:root frontend:vs frontend/frontend-tiny.br.tar:vs log:root static:vs tiles:vs "
+    as_vs() { # as_vs <command>: "yes" if vs may run it, otherwise "no"
+        docker exec -u vs "$CONTAINER_ID" sh -c "$1" >/dev/null 2>&1 && echo yes || echo no
+    }
+    assert_eq "$NAME: vs can write to tiles" "$(as_vs 'touch /data/tiles/test')" "yes"
+    assert_eq "$NAME: vs can't write to certificates" "$(as_vs 'touch /data/certificates/test')" "no"
+    assert_eq "$NAME: vs can't replace certificates" "$(as_vs 'mv /data/certificates /data/test')" "no"
+    assert_eq "$NAME: vs can't read the private key" \
+        "$(as_vs 'cat /data/certificates/live/example.com/privkey.pem')" "no"
+    assert_eq "$NAME: vs can't write to log" "$(as_vs 'touch /data/log/test')" "no"
+    server_user=$(docker exec "$CONTAINER_ID" sh -c 'stat -c %U "/proc/$(pgrep -f "^versatiles serve" | head -n1)"')
+    assert_eq "$NAME: versatiles runs as vs" "$server_user" "vs"
+    docker stop --time=3 "$CONTAINER_ID" >/dev/null
+    docker volume rm "$volume" >/dev/null 2>&1 || true
+
     echo "  🧪 Tile names: $NAME:latest"
     mkdir -p "$DATA_DIR/tiles"
     cp ./testdata/chioggia.versatiles "$DATA_DIR/tiles/chioggia.20261123.versatiles"

@@ -25,12 +25,12 @@
 #   CERT_RENEW_INTERVAL Renewal check interval in seconds (default: 86400)
 #
 # BEHAVIOR
-#   1. Set up /data directory with proper ownership for vs:vs user
-#   2. Create /data/static for user-defined static files
-#   3. Fetch frontend variant (calls fetch_frontend.sh)
-#   4. Fetch tile data sources (calls fetch_data.sh)
-#   5. Configure and start nginx reverse proxy (calls nginx_start.sh)
-#   6. Launch VersaTiles backend server on port 8080
+#   1. Create the folders in /data and set their owners: vs for frontend,
+#      static and tiles; root for /data itself, certificates and log
+#   2. Fetch frontend variant (calls fetch_frontend.sh as vs:vs)
+#   3. Fetch tile data sources (calls fetch_data.sh as vs:vs)
+#   4. Configure and start nginx reverse proxy (calls nginx_start.sh)
+#   5. Launch VersaTiles backend server on port 8080
 #
 # ARCHITECTURE
 #   - Nginx (port 80/443): Reverse proxy with a cache on disk
@@ -44,17 +44,31 @@ set -euo pipefail
 
 . /scripts/utils.sh
 
-# Fix ownership of the unified volume
+# Owners in the volume. Root runs nginx and certbot, so /data itself and what
+# those two use belong to root; vs gets only the folders it serves from. A
+# failure is only a warning, as folders may be mounted read-only.
+# -h: change a symlink itself, never the file it points to.
+own() { # own <user:group> <path>
+    chown -hR "$1" "$2" || log "Can't make $1 the owner of everything in $2" WARN
+}
 mkdir -p /data
-chown -R vs:vs /data || true
+chown root:root /data || log "Can't make root the owner of /data" WARN
+chmod 755 /data || log "Can't set the permissions of /data" WARN
+mkdir -p /data/frontend /data/log /data/static /data/tiles
+if [ -d /data/certificates ]; then
+    own root:root /data/certificates
+    chmod 700 /data/certificates || log "Can't set the permissions of /data/certificates" WARN
+fi
+own root:root /data/log
+own vs:vs /data/frontend
+own vs:vs /data/static
+own vs:vs /data/tiles
 
-# user defined static files
-mkdir -p /data/static
 versatiles_args=(--static /data/static)
 # shellcheck disable=SC2207
-versatiles_args+=($(/scripts/fetch_frontend.sh))
+versatiles_args+=($(su-exec vs:vs /scripts/fetch_frontend.sh))
 # shellcheck disable=SC2207
-versatiles_args+=($(/scripts/fetch_data.sh))
+versatiles_args+=($(su-exec vs:vs /scripts/fetch_data.sh))
 
 # The frontend also has each library in a folder named with its version
 # (assets/lib/<name>@<version>/), whose files never change under that path, so

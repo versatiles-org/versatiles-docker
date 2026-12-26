@@ -31,7 +31,8 @@ ARG BUILD_DATE
 RUN apk upgrade --no-cache && \
     apk add --no-cache bash certbot certbot-nginx curl gzip nginx openssl su-exec tini tzdata && \
     mkdir -p /var/cache/nginx /etc/nginx/templates /data && \
-    addgroup -g "$GID" vs && adduser -D -s /sbin/nologin -G vs -u "$UID" vs
+    addgroup -g "$GID" vs && adduser -D -s /sbin/nologin -G vs -u "$UID" vs && \
+    install -d -o vs -g vs /etc/versatiles
 
 # copy VersaTiles binary from builder
 COPY --from=builder /app/versatiles /usr/local/bin/versatiles
