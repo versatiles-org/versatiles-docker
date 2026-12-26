@@ -53,6 +53,20 @@ A common pattern is to mount the working directory:
 
 All relative paths inside the VersaTiles CLI will resolve to `/data`.
 
+## User
+
+The container runs as root by default, so on Linux the files it writes belong to root. It doesn't need root: with `--user` it runs as you, and the files are yours:
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -v $(pwd):/data \
+  versatiles/versatiles:latest \
+  convert paris.versatiles paris.pmtiles
+```
+
+You must be able to write to the mounted folder. Create it before the first run, as Docker creates a missing one as root.
+
+The tile server can run the same way, or as any other user that can read the tiles.
+
 ## Image Variants
 
 This image is available in three variants:
