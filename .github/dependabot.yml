@@ -22,7 +22,10 @@ updates:
 
   # GitHub Actions
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      # "/" covers only the workflows, not our own actions.
+      - /.github/actions/*
     schedule:
       interval: weekly
     commit-message:
