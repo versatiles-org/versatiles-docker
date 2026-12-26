@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1
 
 ###############################################################################
 # ⚙️  Builder: versatiles with GDAL, and the packages it needs at runtime
