@@ -30,6 +30,9 @@ RUN ./download_versatiles_binary.sh "${TARGETPLATFORM}-gnu" "${VERSATILES_VERSIO
 ## ─────────────────────────────  runtimes  ──────────────────────────────── ##
 ###############################################################################
 
+# All three run as 10001, the id of `vs` in versatiles-nginx. As a number, since
+# scratch has no user names and Kubernetes' runAsNonRoot accepts only numbers.
+
 # ==== 1. Alpine (musl) =======================================================
 FROM alpine:3.25 AS versatiles-alpine
 LABEL maintainer="Michael Kreil <versatiles@michael-kreil.de>"
@@ -42,6 +45,7 @@ COPY --from=builder-versatiles-musl --chmod=0755 --chown=root /app/versatiles /a
 COPY --from=builder-frontend /app/frontend-dev.br.tar /app/
 WORKDIR /data
 ENV PATH="$PATH:/app"
+USER 10001:10001
 ENTRYPOINT ["/sbin/tini", "--", "/app/versatiles", "serve", "--static", "/app/frontend-dev.br.tar", "--immutable", "assets/lib/*@*/**"]
 
 # ==== 2. Scratch (static musl) ==============================================
@@ -52,6 +56,7 @@ COPY --from=builder-versatiles-musl --chmod=0755 /app/versatiles /app/
 COPY --from=builder-frontend /app/frontend-dev.br.tar /app/
 WORKDIR /data
 ENV PATH="$PATH:/app"
+USER 10001:10001
 ENTRYPOINT ["/app/versatiles", "serve", "--static", "/app/frontend-dev.br.tar", "--immutable", "assets/lib/*@*/**"]
 
 # ==== 3. Debian slim (glibc) =================================================
@@ -69,4 +74,5 @@ COPY --from=builder-versatiles-gnu --chmod=0755 --chown=root /app/versatiles /ap
 COPY --from=builder-frontend /app/frontend-dev.br.tar /app/
 WORKDIR /data
 ENV PATH="$PATH:/app"
+USER 10001:10001
 ENTRYPOINT ["/usr/bin/tini", "--", "/app/versatiles", "serve", "--static", "/app/frontend-dev.br.tar", "--immutable", "assets/lib/*@*/**"]

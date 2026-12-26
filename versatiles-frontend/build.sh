@@ -64,6 +64,7 @@ if $needs_testing; then
         echo "  🧪 Contract: $image"
         assert_image_config "$image" "$entrypoint" "/data"
         assert_path_appends_app "$image"
+        assert_eq "$image: user" "$(docker inspect "$image" --format '{{.Config.User}}')" "10001:10001"
         assert_file_in_image_if_shell "$image"
     }
 
@@ -81,7 +82,7 @@ if $needs_testing; then
     }
 
     test_image() {
-        local image="$1" tile_path tile_size versioned unversioned
+        local image="$1" tile_path tile_size versioned unversioned uids
         echo "  🧪 Testing: $image"
 
         start_http_container "$image" -v "$TEST_DIR":/data:ro -- chioggia.versatiles
@@ -96,10 +97,13 @@ if $needs_testing; then
         }
         versioned=$(cache_control "/$lib_dir/maplibre-gl.css")
         unversioned=$(cache_control /assets/lib/maplibre-gl/maplibre-gl.css)
+        # From outside the container, since scratch has no ps.
+        uids=$(docker top "$CONTAINER_ID" -o pid,uid | awk 'NR > 1 { print $2 }' | sort -u)
         stop_container
 
         tile_size=$(wc -c <"$tile_path" | tr -d ' ')
         assert_eq "$image: tile size" "$tile_size" "48679"
+        assert_eq "$image: all processes run as" "$uids" "10001"
         # The entrypoint's --immutable: versioned libraries for a year,
         # unversioned ones revalidated.
         assert_eq "$image: versioned library Cache-Control" "$versioned" "public, max-age=31536000, immutable"
