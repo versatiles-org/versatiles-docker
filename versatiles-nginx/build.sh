@@ -156,6 +156,69 @@ if $needs_testing; then
     docker stop --time=3 "$CONTAINER_ID" >/dev/null
     docker volume rm "$volume" >/dev/null 2>&1 || true
 
+    # Certificates from an ACME server: Pebble, Let's Encrypt's own test server.
+    # Both containers share one network, where example.com is 127.0.0.1, and
+    # Pebble checks each challenge through nginx on port 80. Certbot gets
+    # Pebble's address, and is told to renew every time, from its global config
+    # file, so the scripts run as they are.
+    echo "  🧪 Certificate issued and renewed: $NAME:latest"
+    dir="$DATA_DIR/acme"
+    mkdir -p "$dir/data/tiles"
+    cp ./testdata/chioggia.versatiles "$dir/data/tiles/"
+    cat >"$dir/pebble.json" <<EOF
+{ "pebble": {
+    "listenAddress": "0.0.0.0:14000", "managementListenAddress": "0.0.0.0:15000",
+    "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+    "httpPort": 80, "tlsPort": 443, "retryAfter": { "authz": 1, "order": 1 },
+    "profiles": { "default": { "description": "90 days", "validityPeriod": 7776000 } }
+} }
+EOF
+    cat >"$dir/cli.ini" <<EOF
+server = https://localhost:14000/dir
+no-verify-ssl = true
+force-renewal = true
+no-random-sleep-on-renew = true
+EOF
+    # AUTHZREUSE=0: every renewal has to pass a new challenge.
+    pebble=$(docker run -d --rm --add-host example.com:127.0.0.1 -p 127.0.0.1:0:8080 \
+        -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 -e PEBBLE_AUTHZREUSE=0 \
+        -v "$dir/pebble.json:/pebble.json:ro" ghcr.io/letsencrypt/pebble:2.10.3 -config /pebble.json)
+    HOST_PORT=$(docker port "$pebble" 8080 | head -n1 | sed 's/.*://')
+    start_acme() { # start_acme <renewal interval in seconds>
+        CONTAINER_ID=$(docker run -d --rm --network "container:$pebble" \
+            -v "$dir/data:/data" -v "$dir/cli.ini:/etc/letsencrypt/cli.ini:ro" \
+            -e DOMAIN=example.com -e EMAIL=test@example.com -e FRONTEND=none \
+            -e TILE_SOURCES=chioggia.versatiles -e "CERT_RENEW_INTERVAL=$1" "$NAME:latest")
+        wait_for_http "http://127.0.0.1:${HOST_PORT}/tiles/index.json" 60
+    }
+    served_cert() { # served_cert <openssl x509 option>: from the certificate nginx sends
+        docker exec "$CONTAINER_ID" sh -c "openssl s_client -connect 127.0.0.1:443 \
+            -servername example.com </dev/null 2>/dev/null | openssl x509 -noout $1" || true
+    }
+    start_acme 86400
+    assert_contains "$NAME: certificate issued by Pebble" "$(served_cert -issuer)" "Pebble"
+    issued=$(served_cert -serial)
+    docker stop --time=3 "$CONTAINER_ID" >/dev/null
+
+    # A new container with the same data, as after an update of the image: it
+    # sets the owners again, keeps the certificate, and renews it.
+    start_acme 5
+    assert_contains "$NAME: certificate kept by a new container" "$(docker logs "$CONTAINER_ID" 2>&1)" \
+        "Existing cert valid for more than 30 days - skipping ACME."
+    renewed=$issued
+    deadline=$((SECONDS + 60))
+    while [[ -z "$renewed" || "$renewed" == "$issued" ]] && ((SECONDS < deadline)); do
+        sleep 1
+        renewed=$(served_cert -serial)
+    done
+    if [[ -z "$issued" || -z "$renewed" || "$renewed" == "$issued" ]]; then
+        docker logs "$CONTAINER_ID" >&2 || true
+        docker exec "$CONTAINER_ID" tail -n 40 /data/certificates/logs/letsencrypt.log >&2 || true
+        _fail "$NAME: nginx serves the renewed certificate" "issued: '$issued'" "served: '$renewed'"
+    fi
+    _pass "$NAME: nginx serves the renewed certificate"
+    docker stop --time=3 "$CONTAINER_ID" "$pebble" >/dev/null
+
     echo "  🧪 Tile names: $NAME:latest"
     mkdir -p "$DATA_DIR/tiles"
     cp ./testdata/chioggia.versatiles "$DATA_DIR/tiles/chioggia.20261123.versatiles"
