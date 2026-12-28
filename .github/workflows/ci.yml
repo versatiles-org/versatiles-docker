@@ -178,10 +178,10 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.folders != '[]'
     runs-on: ${{ matrix.runner }}
-    # ~3x the slowest observed build (versatiles-gdal, ~10min) with headroom for
-    # a cold cache. Long enough not to flake, short enough that a hung build
-    # fails in half an hour rather than burning a full runner-hour.
-    timeout-minutes: 30
+    # ~2x the slowest observed build (versatiles-server on amd64, 21min). Long
+    # enough not to flake, short enough that a hung build fails before it burns
+    # a full runner-hour.
+    timeout-minutes: 45
     permissions:
       contents: read
     strategy:
