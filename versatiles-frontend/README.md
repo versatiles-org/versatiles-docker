@@ -14,7 +14,7 @@ docker run -it --rm versatiles/versatiles-frontend --help
 
 To serve a VersaTiles container together with the web front‑end using the latest image:
 
-1. Navigate to the directory that contains an `osm-vector.versatiles` file, from [download.versatiles.org](https://download.versatiles.org/osm-vector/) or [versatiles-planetiler](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-planetiler/README.md).  
+1. Navigate to the directory that contains an `osm-vector.versatiles` file, from [download.versatiles.org](https://download.versatiles.org/#osm-vector) or [versatiles-planetiler](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-planetiler/README.md).  
 2. Start the server with:
 
 ```bash

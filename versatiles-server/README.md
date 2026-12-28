@@ -9,7 +9,7 @@ The server builds [MapLibre styles](https://maplibre.org/maplibre-style-spec/) w
 
 ## Quick Start
 
-Put an `osm-vector.versatiles` file into the folder `data`, from [download.versatiles.org](https://download.versatiles.org/osm-vector/) or [versatiles-planetiler](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-planetiler/README.md). Then run:
+Put an `osm-vector.versatiles` file into the folder `data`, from [download.versatiles.org](https://download.versatiles.org/#osm-vector) or [versatiles-planetiler](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-planetiler/README.md). Then run:
 
 ```bash
 docker run -p 8080:8080 -v "$(pwd)/data:/data:ro" versatiles/versatiles-server \
