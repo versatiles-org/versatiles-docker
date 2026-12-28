@@ -2,7 +2,7 @@
 
 A small Docker image that runs a [VersaTiles server](https://github.com/versatiles-org/versatiles-rs) with ready-to-use map styles. Use it behind your own proxy or on a hosting platform, for websites and native apps.
 
-The server builds [MapLibre styles](https://maplibre.org/maplibre-style-spec/) when they are requested, in every theme of [@versatiles/style](https://github.com/versatiles-org/versatiles-style) and every language of the tiles, with the public URL of your server. The other images can't do this, because it needs a JavaScript engine that the normal `versatiles` binary doesn't contain.
+The server builds [MapLibre styles](https://maplibre.org/maplibre-style-spec/) when they are requested, in every theme of [@versatiles/style](https://github.com/versatiles-org/versatiles-style) and every language of the tiles, with the public URL of your server. Of the other images, only [versatiles-nginx](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-nginx/README.md) can do this, because it needs a JavaScript engine that the normal `versatiles` binary doesn't contain.
 
 **Base image:** Alpine Linux  
 **Architectures:** `linux/amd64`, `linux/arm64`
@@ -82,8 +82,8 @@ It writes no files, so it also runs with `--read-only`.
 
 ## Which Image Should I Use?
 
-- **versatiles-server**, if you have a proxy or a hosting platform in front of it, or need styles for native apps.
-- [versatiles-nginx](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-nginx/README.md), if the container is reached from the internet directly. It gets TLS certificates, caches tiles and downloads the map data.
+- **versatiles-server**, if you have a proxy or a hosting platform in front of it.
+- [versatiles-nginx](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-nginx/README.md), if the container is reached from the internet directly. It builds the same styles, gets TLS certificates, caches tiles and downloads the map data.
 - [versatiles-frontend](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles-frontend/README.md), to look at tiles on your own computer.
 - [versatiles](https://github.com/versatiles-org/versatiles-docker/blob/main/versatiles/README.md), for the command line tool, for example to convert tiles.
 

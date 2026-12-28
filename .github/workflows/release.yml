@@ -113,10 +113,14 @@ jobs:
       - name: Build and push
         run: bash ./versatiles-frontend/build.sh --test --push
 
+  # Copies versatiles from the versatiles-server image of the same version, so
+  # that one goes first. !cancelled(): also when that image isn't built in this
+  # run, or its build failed and the version was published before.
   build-nginx:
     name: Build versatiles-nginx
+    needs: merge-server
     runs-on: ubuntu-latest
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_nginx }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.build_nginx) }}
     concurrency:
       group: release-versatiles-nginx
       cancel-in-progress: true

@@ -28,8 +28,9 @@ cd "$(dirname "$0")/.."
 # Run all build scripts with the provided arguments
 ./versatiles/build.sh "$@"
 ./versatiles-frontend/build.sh "$@"
-./versatiles-nginx/build.sh "$@"
 ./versatiles-gdal/build.sh "$@"
 ./versatiles-server/build.sh "$@"
+# After versatiles-server, whose published image it copies versatiles from
+./versatiles-nginx/build.sh "$@"
 ./versatiles-tippecanoe/build.sh "$@"
 ./versatiles-planetiler/build.sh "$@"

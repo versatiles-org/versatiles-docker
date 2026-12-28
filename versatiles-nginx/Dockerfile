@@ -1,12 +1,10 @@
 # syntax=docker/dockerfile:1
 
-# ---------- build stage ----------
-FROM --platform=$BUILDPLATFORM curlimages/curl:8.24.0 AS builder
-ARG TARGETPLATFORM
-WORKDIR /app
-COPY ./scripts/download_versatiles_binary.sh .
-ARG VERSATILES_VERSION
-RUN ./download_versatiles_binary.sh "${TARGETPLATFORM}-musl" "${VERSATILES_VERSION}"
+# ---------- versatiles ----------
+# From versatiles-server, as the released binaries can't build styles. Its tag
+# has to exist first, so release.yml builds that image before this one.
+ARG VERSATILES_VERSION=latest
+FROM versatiles/versatiles-server:${VERSATILES_VERSION} AS server
 
 # ---------- runtime stage ----------
 FROM alpine:3.25 AS versatiles-nginx
@@ -20,6 +18,8 @@ ENV UID=10001 GID=10001 \
     EMAIL="" \
     FRONTEND="" \
     FRONTEND_VERSION="" \
+    PUBLIC_URL="" \
+    STYLES="" \
     TILE_SOURCES="" \
     CACHE_SIZE_KEYS="" \
     CACHE_SIZE_MAX="" \
@@ -34,8 +34,8 @@ RUN apk upgrade --no-cache && \
     addgroup -g "$GID" vs && adduser -D -s /sbin/nologin -G vs -u "$UID" vs && \
     install -d -o vs -g vs /etc/versatiles
 
-# copy VersaTiles binary from builder
-COPY --from=builder /app/versatiles /usr/local/bin/versatiles
+# copy VersaTiles binary
+COPY --from=server /app/versatiles /usr/local/bin/versatiles
 
 # copy entrypoint
 COPY ./versatiles-nginx/scripts/*.sh /scripts/

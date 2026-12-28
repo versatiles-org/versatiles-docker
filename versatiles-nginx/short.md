@@ -1,1 +1,1 @@
-All-in-one Docker image with VersaTiles, Nginx, automatic HTTPS, optional frontend and map data.
+All-in-one map server: VersaTiles, Nginx, HTTPS, map styles, optional frontend and map data.

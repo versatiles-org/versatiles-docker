@@ -11,8 +11,8 @@ source ./scripts/test_utils.sh
 parse_arguments "$@"
 # Variables from utils.sh: needs_push, needs_testing
 VER=$(fetch_release_tag)
-# Pin the downloaded binary to the tag we publish under, so the layer cache
-# cannot serve a stale build and a mid-build release cannot swap it.
+# Take the binary from the versatiles-server image with the tag we publish
+# under, so the version inside always matches the tag.
 BUILD_ARGS="--build-arg VERSATILES_VERSION=$VER"
 NAME="versatiles-nginx"
 
@@ -95,6 +95,58 @@ if $needs_testing; then
         _fail "$NAME: current frontend not downloaded again" "$(cat "$dir/log")"
     fi
     _pass "$NAME: current frontend not downloaded again"
+    frontend_dir="$dir/frontend" # the latest tiny frontend, for the tests below
+
+    # Map styles, with styles.sh on its own. It finds the fonts and icons in the
+    # static files, here in the frontend from above.
+    echo "  🧪 Settings for the styles: $NAME:latest"
+    styles() { # styles [docker run options…]: prints the arguments for versatiles
+        docker run --rm -i -v "$frontend_dir:/data/frontend:ro" -e "DOMAIN=example.com, www.example.com" "$@" \
+            --entrypoint /scripts/styles.sh "$NAME:latest" --static "/data/$bundle" -c /etc/versatiles/tiles.yaml \
+            2>"$DATA_DIR/styles.log" || echo "failed"
+    }
+    assert_eq "$NAME: styles on, with the first domain" "$(styles </dev/null)" "--styles-base-url https://example.com"
+    assert_eq "$NAME: styles with HTTP_ONLY" "$(styles -e HTTP_ONLY=1 </dev/null)" "--styles-base-url http://example.com"
+    assert_contains "$NAME: styles with HTTP_ONLY, warning" "$(cat "$DATA_DIR/styles.log")" "set PUBLIC_URL"
+    assert_eq "$NAME: styles with PUBLIC_URL" "$(styles -e HTTP_ONLY=1 -e PUBLIC_URL=https://example.org/maps </dev/null)" \
+        "--styles-base-url https://example.org/maps"
+    assert_eq "$NAME: PUBLIC_URL without https:// fails" "$(styles -e PUBLIC_URL=example.org </dev/null)" "failed"
+    assert_eq "$NAME: STYLES=none" "$(styles -e STYLES=none </dev/null)" ""
+    assert_eq "$NAME: unknown STYLES fails" "$(styles -e STYLES=colorful </dev/null)" "failed"
+    assert_eq "$NAME: styles.yaml without a section fails" "$(styles <<<"list: []")" "failed"
+    # A server that started before must still start, only without styles.
+    assert_eq "$NAME: a pattern as DOMAIN turns the styles off" "$(styles -e HTTP_ONLY=1 -e 'DOMAIN=~^maps\.' </dev/null)" ""
+    assert_eq "$NAME: styles with the first domain that is no pattern" "$(styles -e 'DOMAIN=*.example.com,example.org' </dev/null)" \
+        "--styles-base-url https://example.org"
+    mkdir -p "$DATA_DIR/own/styles"
+    touch "$DATA_DIR/own/styles/colorful.de.json"
+    docker run --rm -e DOMAIN=example.com -v "$frontend_dir:/data/frontend:ro" -v "$DATA_DIR/own:/data/static:ro" \
+        --entrypoint /scripts/styles.sh "$NAME:latest" --static /data/static --static "/data/$bundle" \
+        </dev/null >/dev/null 2>"$DATA_DIR/styles.log"
+    assert_contains "$NAME: warning about own files in styles/" "$(cat "$DATA_DIR/styles.log")" "/data/static/styles/ has JSON files"
+    mkdir -p "$DATA_DIR/old/assets/glyphs/noto_sans_regular" "$DATA_DIR/old/assets/sprites/basics"
+    touch "$DATA_DIR/old/assets/glyphs/noto_sans_regular/0-255.pbf" "$DATA_DIR/old/assets/sprites/basics/sprites.json"
+    COPYFILE_DISABLE=1 tar -cf "$DATA_DIR/old/frontend-tiny.br.tar" -C "$DATA_DIR/old" assets
+    assert_eq "$NAME: no styles with an old frontend" \
+        "$(frontend_dir="$DATA_DIR/old" styles </dev/null)" ""
+    output=$(docker run --rm -e DOMAIN=example.com -e FRONTEND=none --entrypoint /scripts/styles.sh \
+        "$NAME:latest" --static /data -c /etc/versatiles/tiles.yaml 2>"$DATA_DIR/styles.log") || output="failed"
+    assert_eq "$NAME: no styles without fonts and icons" "$output" ""
+    assert_contains "$NAME: no styles without fonts and icons, message" "$(cat "$DATA_DIR/styles.log")" "No styles, because"
+
+    # The default styles, as behind a proxy with TLS that serves /maps.
+    echo "  🧪 Styles through nginx: $NAME:latest"
+    dir="$DATA_DIR/styles"
+    mkdir -p "$dir/tiles"
+    cp -R "$frontend_dir" "$dir/frontend"
+    cp ./testdata/chioggia.versatiles "$dir/tiles/osm-vector.versatiles"
+    start_http_container "$NAME:latest" -v "$dir:/data" -p 127.0.0.1:0:80 \
+        -e DOMAIN=example.com -e HTTP_ONLY=1 -e PUBLIC_URL=https://example.org/maps \
+        -e FRONTEND=tiny -e TILE_SOURCES=osm-vector.versatiles
+    wait_for_http "http://127.0.0.1:${HOST_PORT}/tiles/index.json" 60
+    port80=$(docker port "$CONTAINER_ID" 80 | head -n1 | sed 's/.*://')
+    assert_style_urls "$NAME" "http://127.0.0.1:${port80}" https://example.org/maps colorful.local 14/8750/5880
+    stop_container
 
     # HTTPS with several domains (#63). A self-signed certificate for both
     # stands where certbot keeps it, in the folder of the first domain, so ACME
@@ -130,10 +182,18 @@ if $needs_testing; then
     # and must end up with vs owning only what it serves from.
     echo "  🧪 Owners in /data: $NAME:latest"
     volume=$(docker volume create)
-    docker run --rm --entrypoint sh -v "$dir:/from:ro" -v "$volume:/data" "$NAME:latest" -c '
+    # An own list of styles too, in a file that only root can read.
+    styles_yaml="styles:
+  list:
+    - name: map
+      builder: osm
+      options: { theme: gray, urls: { osm: /tiles/chioggia/tiles.json } }"
+    docker run --rm --entrypoint sh -v "$dir:/from:ro" -v "$volume:/data" -e "STYLES_YAML=$styles_yaml" "$NAME:latest" -c '
         cp -R /from/certificates /from/tiles /data/
         ln -s /data/certificates/live/example.com/privkey.pem /data/tiles/link
         chown -R vs:vs /data
+        printf "%s\n" "$STYLES_YAML" >/data/styles.yaml
+        chown root:root /data/styles.yaml && chmod 600 /data/styles.yaml
         chmod 777 /data'
     start_http_container "$NAME:latest" -v "$volume:/data" \
         -e DOMAIN=example.com,www.example.com -e EMAIL=test@example.com -e FRONTEND=tiny \
@@ -153,6 +213,9 @@ if $needs_testing; then
     assert_eq "$NAME: vs can't write to log" "$(as_vs 'touch /data/log/test')" "no"
     server_user=$(docker exec "$CONTAINER_ID" sh -c 'stat -c %U "/proc/$(pgrep -f "^versatiles serve" | head -n1)"')
     assert_eq "$NAME: versatiles runs as vs" "$server_user" "vs"
+    assert_style_urls "$NAME, own styles.yaml" "http://127.0.0.1:${HOST_PORT}" https://example.com map 14/8750/5880
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${HOST_PORT}/styles/colorful.de.json" || true)
+    assert_eq "$NAME, own styles.yaml: replaces the default styles" "$code" "404"
     docker stop --time=3 "$CONTAINER_ID" >/dev/null
     docker volume rm "$volume" >/dev/null 2>&1 || true
 

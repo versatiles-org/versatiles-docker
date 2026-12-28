@@ -21,6 +21,8 @@
 #   CACHE_SIZE_KEYS     Nginx cache keys zone size (default: 1% of the max size)
 #   CACHE_SIZE_MAX      Nginx cache max size (default: 60% of the memory limit,
 #                       at most half the free disk space)
+#   STYLES              "none" turns the map styles off (default: on)
+#   PUBLIC_URL          Public URL in the styles (default: https://<first domain>)
 #   CERT_MIN_DAYS       Min certificate validity before renewal (default: 30)
 #   CERT_RENEW_INTERVAL Renewal check interval in seconds (default: 86400)
 #
@@ -29,8 +31,9 @@
 #      static and tiles; root for /data itself, certificates and log
 #   2. Fetch frontend variant (calls fetch_frontend.sh as vs:vs)
 #   3. Fetch tile data sources (calls fetch_data.sh as vs:vs)
-#   4. Configure and start nginx reverse proxy (calls nginx_start.sh)
-#   5. Launch VersaTiles backend server on port 8080
+#   4. Set up the map styles (calls styles.sh as vs:vs)
+#   5. Configure and start nginx reverse proxy (calls nginx_start.sh)
+#   6. Launch VersaTiles backend server on port 8080
 #
 # ARCHITECTURE
 #   - Nginx (port 80/443): Reverse proxy with a cache on disk
@@ -69,6 +72,16 @@ versatiles_args=(--static /data/static)
 versatiles_args+=($(su-exec vs:vs /scripts/fetch_frontend.sh))
 # shellcheck disable=SC2207
 versatiles_args+=($(su-exec vs:vs /scripts/fetch_data.sh))
+
+# Root opens the user's styles.yaml, as vs may not be allowed to read it.
+styles_file=/dev/null
+if [ -f /data/styles.yaml ]; then
+    styles_file=/data/styles.yaml
+elif [ -e /data/styles.yaml ]; then
+    log "/data/styles.yaml isn't a file, so it is ignored" WARN
+fi
+# shellcheck disable=SC2207
+versatiles_args+=($(su-exec vs:vs /scripts/styles.sh "${versatiles_args[@]}" <"$styles_file"))
 
 # The frontend also has each library in a folder named with its version
 # (assets/lib/<name>@<version>/), whose files never change under that path, so

@@ -26,8 +26,8 @@ Open http://localhost:8080/ in your browser to view your map.
 |-----------------------------------------------------|-------------------------------|---------------------------------------------------------------------------|
 | [**versatiles-frontend**](#versatiles-frontend)     | Map server with web interface | Best for most users - includes everything you need to serve and view maps |
 | [**versatiles**](#versatiles)                       | Just the binary               | You only need the CLI tool or want the smallest possible image            |
-| [**versatiles-server**](#versatiles-server)         | Map server with styles        | You run it behind your own proxy, or need ready-to-use styles for apps    |
-| [**versatiles-nginx**](#versatiles-nginx)           | Production deployment         | You need TLS/SSL, caching, reverse proxy, or Let's Encrypt certificates   |
+| [**versatiles-server**](#versatiles-server)         | Map server with styles        | You run it behind your own proxy or on a hosting platform                 |
+| [**versatiles-nginx**](#versatiles-nginx)           | Production deployment         | You need HTTPS certificates, caching and styles in one container          |
 | [**versatiles-gdal**](#versatiles-gdal)             | Convert geodata formats       | You're working with geospatial data formats (GeoTIFF, Shapefile, etc.)    |
 | [**versatiles-planetiler**](#versatiles-planetiler) | Generate Shortbread tiles     | You want fast OSM → Shortbread tile generation (planet or region)         |
 | [**versatiles-tippecanoe**](#versatiles-tippecanoe) | Generate vector tiles         | You need to convert GeoJSON to vector tiles                               |
@@ -171,9 +171,9 @@ docker run -d -p 8080:8080 -v $(pwd):/data:ro \
 
 #### `versatiles-nginx`
 
-Production-ready setup with nginx reverse proxy and automatic Let's Encrypt SSL certificates via certbot.
+Production-ready setup with nginx reverse proxy, automatic Let's Encrypt SSL certificates via certbot, and ready-to-use MapLibre styles for websites and native apps.
 
-- **Contains:** versatiles + nginx + certbot
+- **Contains:** versatiles, compiled with the feature `styles` + nginx + certbot
 - **Supported OS:** Alpine
 - **Architectures:** AMD64, ARM64
 - **Registries:** [GitHub Container Registry](https://github.com/versatiles-org/versatiles-docker/pkgs/container/versatiles-nginx) | [Docker Hub](https://hub.docker.com/r/versatiles/versatiles-nginx)
