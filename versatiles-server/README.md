@@ -22,7 +22,7 @@ Open <http://localhost:8080/> for the map, and <http://localhost:8080/styles/ind
 
 Everything after the image name is passed to `versatiles serve`:
 
-- **`--styles-base-url`** — The URL under which others reach your server, such as `https://maps.example.org`. It turns the styles on, and all URLs in them start with it. It may contain a path.
+- **`--styles-base-url`** — The URL under which others reach your server, such as `https://maps.example.org`. It turns the styles on, and all URLs in them start with it. It may contain a path, such as `https://example.org/maps`; your proxy must then remove `/maps` before it passes a request on.
 - **`--static`** — A file, folder or URL with static files. The styles need the fonts and icons of [versatiles-frontend](https://github.com/versatiles-org/versatiles-frontend/releases). A URL is loaded at every start, so download the file if your server should start without GitHub.
 - **`osm-vector.versatiles`** — The tiles: files in `/data`, or URLs of `.versatiles` or `.pmtiles` files. These are read while serving, without downloading the whole file.
 
@@ -61,6 +61,18 @@ tiles:
 ```bash
 docker run -p 8080:8080 -v "$(pwd)/data:/data:ro" versatiles/versatiles-server --config config.yaml
 ```
+
+## Hosting Platforms
+
+If your platform builds the image from a `Dockerfile` instead of running a command, put a config file like the one above next to it:
+
+```dockerfile
+FROM versatiles/versatiles-server
+COPY --chmod=0644 config.yaml /data/
+CMD ["--config", "config.yaml"]
+```
+
+Without a volume, use URLs for `src`, such as `https://storage.example.org/osm-vector.versatiles` for the tiles. The server listens on port 8080; for another one, add `"--port", "9000"` to `CMD`.
 
 ## User
 
