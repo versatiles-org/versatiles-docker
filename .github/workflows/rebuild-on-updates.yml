@@ -82,6 +82,7 @@ jobs:
           outdated build_tippecanoe versatiles/versatiles-tippecanoe:latest
           outdated build_gdal versatiles/versatiles-gdal:latest
           outdated build_planetiler versatiles/versatiles-planetiler:latest
+          outdated build_server versatiles/versatiles-server:latest
           echo "any=$any" >>"$GITHUB_OUTPUT"
           # An image that can't be checked fails the run (GitHub's failure
           # email), after the others were checked and rebuilt.
@@ -97,10 +98,12 @@ jobs:
           TIPPECANOE: ${{ steps.check.outputs.build_tippecanoe }}
           GDAL: ${{ steps.check.outputs.build_gdal }}
           PLANETILER: ${{ steps.check.outputs.build_planetiler }}
+          SERVER: ${{ steps.check.outputs.build_server }}
         run: |
           gh workflow run release.yml --ref "$GITHUB_REF_NAME" \
             -f build_base="$BASE" -f build_frontend="$FRONTEND" -f build_nginx="$NGINX" \
             -f build_tippecanoe="$TIPPECANOE" -f build_gdal="$GDAL" -f build_planetiler="$PLANETILER" \
+            -f build_server="$SERVER" \
             -f build_date="$(date -u +%FT%T)"
 
       - name: Fail if an image couldn't be checked

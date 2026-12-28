@@ -91,6 +91,9 @@ assert_eq "versatiles-nginx: tags" "$(tags_for versatiles-nginx)" "latest,v1.2.3
 collect_tags versatiles-gdal/build.sh
 assert_eq "versatiles-gdal: tags" "$(tags_for versatiles-gdal)" "latest,v1.2.3"
 
+collect_tags versatiles-server/build.sh
+assert_eq "versatiles-server: tags" "$(tags_for versatiles-server)" "latest,v1.2.3"
+
 collect_tags versatiles-planetiler/build.sh
 assert_eq "versatiles-planetiler: tags" "$(tags_for versatiles-planetiler)" "latest,v1.2.3"
 

@@ -30,6 +30,11 @@ on:
         required: false
         type: boolean
         default: true
+      build_server:
+        description: 'server'
+        required: false
+        type: boolean
+        default: true
       build_planetiler:
         description: 'planetiler'
         required: false
@@ -243,6 +248,89 @@ jobs:
           echo "merging: $digests"
           MERGE_DIGESTS="$digests" bash ./versatiles-gdal/build.sh --merge
 
+  # Compiled from source, like versatiles-gdal, so split the same way.
+  build-server:
+    name: Build versatiles-server (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_server }}
+    timeout-minutes: 45
+    concurrency:
+      group: release-versatiles-server-${{ matrix.arch }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-docker
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Test and push ${{ matrix.arch }} by digest
+        id: build
+        run: bash ./versatiles-server/build.sh --test --push-arch
+
+      - name: Stash digest
+        run: |
+          mkdir -p /tmp/digests
+          echo "${{ steps.build.outputs.digest }}" >"/tmp/digests/${{ matrix.arch }}"
+
+      - name: Upload digest
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-server-${{ matrix.arch }}
+          path: /tmp/digests/*
+          retention-days: 1
+          if-no-files-found: error
+
+  merge-server:
+    name: Merge versatiles-server
+    needs: build-server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: release-versatiles-server-merge
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-docker
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download digests
+        uses: actions/download-artifact@v8
+        with:
+          pattern: digests-server-*
+          path: /tmp/digests
+          merge-multiple: true
+
+      - name: Merge into the tagged multi-arch manifest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          digests=$(cat /tmp/digests/* | tr '\n' ' ')
+          echo "merging: $digests"
+          MERGE_DIGESTS="$digests" bash ./versatiles-server/build.sh --merge
+
   build-planetiler:
     name: Build versatiles-planetiler
     runs-on: ubuntu-latest
@@ -269,7 +357,7 @@ jobs:
   summary:
     name: Build Summary
     runs-on: ubuntu-latest
-    needs: [build-base, build-frontend, build-nginx, build-tippecanoe, merge-gdal, build-planetiler]
+    needs: [build-base, build-frontend, build-nginx, build-tippecanoe, merge-gdal, merge-server, build-planetiler]
     if: always()
     permissions:
       contents: read
@@ -303,6 +391,11 @@ jobs:
 
           if [ "${{ needs.merge-gdal.result }}" == "failure" ]; then
             echo "❌ versatiles-gdal build failed"
+            failed=1
+          fi
+
+          if [ "${{ needs.merge-server.result }}" == "failure" ]; then
+            echo "❌ versatiles-server build failed"
             failed=1
           fi
 

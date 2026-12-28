@@ -26,6 +26,7 @@ Open http://localhost:8080/ in your browser to view your map.
 |-----------------------------------------------------|-------------------------------|---------------------------------------------------------------------------|
 | [**versatiles-frontend**](#versatiles-frontend)     | Map server with web interface | Best for most users - includes everything you need to serve and view maps |
 | [**versatiles**](#versatiles)                       | Just the binary               | You only need the CLI tool or want the smallest possible image            |
+| [**versatiles-server**](#versatiles-server)         | Map server with styles        | You run it behind your own proxy, or need ready-to-use styles for apps    |
 | [**versatiles-nginx**](#versatiles-nginx)           | Production deployment         | You need TLS/SSL, caching, reverse proxy, or Let's Encrypt certificates   |
 | [**versatiles-gdal**](#versatiles-gdal)             | Convert geodata formats       | You're working with geospatial data formats (GeoTIFF, Shapefile, etc.)    |
 | [**versatiles-planetiler**](#versatiles-planetiler) | Generate Shortbread tiles     | You want fast OSM → Shortbread tile generation (planet or region)         |
@@ -132,6 +133,41 @@ docker run -d -p 8080:8080 -v $(pwd):/data:ro \
 ```
 
 ### Production
+
+#### `versatiles-server`
+
+Map server that also builds ready-to-use MapLibre styles, in every theme and language, with your public URL. For use behind your own proxy or on a hosting platform.
+
+- **Contains:** versatiles, compiled with the feature `styles`
+- **Supported OS:** Alpine
+- **Architectures:** AMD64, ARM64
+- **Registries:** [GitHub Container Registry](https://github.com/versatiles-org/versatiles-docker/pkgs/container/versatiles-server) | [Docker Hub](https://hub.docker.com/r/versatiles/versatiles-server)
+- **Documentation:** [Detailed README](versatiles-server/README.md)
+
+[![Docker Hub Pulls](https://img.shields.io/docker/pulls/versatiles/versatiles-server)](https://hub.docker.com/r/versatiles/versatiles-server)
+
+<table>
+<tr>
+	<th>OS</th>
+	<th>Version</th>
+	<th>Image Size</th>
+</tr>
+<tr>
+	<td>Alpine</td>
+	<td><img src="https://img.shields.io/docker/v/versatiles/versatiles-server/latest?label=" alt="Docker Image version versatiles-server"></td>
+	<td><img src="https://img.shields.io/docker/image-size/versatiles/versatiles-server/latest?label=" alt="Docker Image size versatiles-server"></td>
+</tr>
+</table>
+
+**Example usage:**
+```bash
+# Serve tiles and styles, here for a server reached as https://maps.example.org
+docker run -d -p 8080:8080 -v $(pwd):/data:ro \
+  versatiles/versatiles-server:latest \
+  --styles-base-url https://maps.example.org \
+  --static https://github.com/versatiles-org/versatiles-frontend/releases/latest/download/frontend.br.tar.gz \
+  osm-vector.versatiles
+```
 
 #### `versatiles-nginx`
 

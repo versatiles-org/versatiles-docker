@@ -29,6 +29,7 @@ jobs:
           - versatiles-gdal
           - versatiles-nginx
           - versatiles-planetiler
+          - versatiles-server
           - versatiles-tippecanoe
     steps:
       - name: Checkout repository
@@ -96,8 +97,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Which image folders does this change actually affect?
   #
-  # GDAL and planetiler take a long time to build (Rust, a JVM jar), so
-  # smoke-testing all six on every PR would be prohibitive. Path filters
+  # GDAL, server and planetiler take a long time to build (Rust, a JVM jar), so
+  # smoke-testing all seven on every PR would be prohibitive. Path filters
   # mean a change to versatiles/ builds one image.
   # Anything under scripts/ is shared, so it expands to all of them.
   # ---------------------------------------------------------------------------
@@ -135,13 +136,15 @@ jobs:
               - 'versatiles-gdal/**'
             versatiles-planetiler:
               - 'versatiles-planetiler/**'
+            versatiles-server:
+              - 'versatiles-server/**'
 
       - name: Select folders to smoke-test
         id: select
         env:
           CHANGED: ${{ steps.filter.outputs.changes }}
         run: |
-          all='["versatiles","versatiles-frontend","versatiles-nginx","versatiles-tippecanoe","versatiles-gdal","versatiles-planetiler"]'
+          all='["versatiles","versatiles-frontend","versatiles-nginx","versatiles-tippecanoe","versatiles-gdal","versatiles-planetiler","versatiles-server"]'
           if echo "$CHANGED" | jq -e 'index("shared")' >/dev/null; then
             folders="$all"
           else

@@ -57,6 +57,7 @@ jobs:
           - { image: versatiles-tippecanoe, tag: latest }
           - { image: versatiles-gdal, tag: latest }
           - { image: versatiles-planetiler, tag: latest }
+          - { image: versatiles-server, tag: latest }
     steps:
       # Needed by upload-sarif, and lets Trivy read a .trivyignore file.
       - name: Checkout repository
