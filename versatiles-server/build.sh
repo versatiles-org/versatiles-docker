@@ -54,46 +54,7 @@ if $needs_testing; then
         "[osm-vector]chioggia.versatiles"
     wait_for_http "http://127.0.0.1:${HOST_PORT}/" 90
 
-    WORK=$(mktemp -d)
-
-    # load <absolute url> <file>: fetches it from the container
-    load() {
-        local url="$1"
-        [[ "$url" == "$BASE_URL"/* ]] || _fail "$IMAGE: URL starts with $BASE_URL" "actual: '$url'"
-        curl -sf --compressed "http://127.0.0.1:${HOST_PORT}${url#"$BASE_URL"}" -o "$2" || {
-            docker logs "$CONTAINER_ID" >&2 || true
-            _fail "$IMAGE: loads $url"
-        }
-        [[ -s "$2" ]] || _fail "$IMAGE: $url isn't empty"
-        _pass "$IMAGE: loads ${url#"$BASE_URL"}"
-    }
-
-    load "$BASE_URL/styles/index.json" "$WORK/index.json"
-    load "$BASE_URL/styles/colorful.de.json" "$WORK/style.json"
-    STYLE="$WORK/style.json"
-
-    # Without any of these, the loops below would test nothing.
-    assert_eq "$IMAGE: the style has sources, icons, fonts and layers" \
-        "$(jq '[.sources, .sprite, .glyphs, .layers] | all(. != null and length > 0)' "$STYLE")" "true"
-
-    # Every URL in the style: all tile sources, icons and fonts.
-    while read -r url; do
-        # A tile that chioggia.versatiles has
-        load "$(sed 's/{z}/14/; s/{x}/8750/; s/{y}/5880/' <<<"$url")" "$WORK/tile"
-    done < <(jq -r '.sources[].tiles[]' "$STYLE")
-    while read -r url; do
-        for suffix in .json .png @2x.json @2x.png; do load "$url$suffix" "$WORK/sprite"; done
-    done < <(jq -r '.sprite | if type == "string" then . else .[].url end' "$STYLE")
-    glyphs=$(jq -r '.glyphs' "$STYLE")
-    while read -r font; do
-        url="${glyphs/\{fontstack\}/$font}"
-        load "${url/\{range\}/0-255}" "$WORK/glyphs"
-    done < <(jq -r '[.layers[].layout["text-font"]? // empty | .[] | strings] | unique[]' "$STYLE")
-
-    # Nothing else in the style may be a URL that wasn't loaded above. Links
-    # to the licence and in the attribution don't count.
-    others=$(jq -r 'del(.sources[].tiles, .sources[].attribution, .sprite, .glyphs, .metadata.license) | [.. | strings | select(test("://"))] | join(" ")' "$STYLE")
-    assert_eq "$IMAGE: no other URL in the style" "$others" ""
+    assert_style_urls "$IMAGE" "http://127.0.0.1:${HOST_PORT}" "$BASE_URL" colorful.de 14/8750/5880
 
     uids=$(docker top "$CONTAINER_ID" -o pid,uid | awk 'NR > 1 { print $2 }' | sort -u)
     assert_eq "$IMAGE: all processes run as" "$uids" "10001"

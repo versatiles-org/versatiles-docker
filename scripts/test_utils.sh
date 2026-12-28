@@ -248,6 +248,60 @@ assert_file_in_image() {
 }
 
 ###############################################################################
+# Map styles
+###############################################################################
+
+# assert_style_urls <description> <server> <base-url> <style> <tile>
+#
+# Loads the list of styles, the style, and every URL in it: a tile of each
+# source, the icons and the fonts. All of them must start with <base-url>, which
+# is replaced by <server>, the address where the tests reach the container.
+#   <style>  such as colorful.de
+#   <tile>   z/x/y of a tile that all sources have
+assert_style_urls() {
+    local desc="$1" server="$2" base="$3" name="$4" tile="$5"
+    local work style url suffix glyphs font z x y others
+    work=$(mktemp -d)
+    style="$work/style.json"
+    IFS=/ read -r z x y <<<"$tile"
+
+    # _load <absolute url> <file>
+    _load() {
+        [[ "$1" == "$base"/* ]] || _fail "$desc: URL starts with $base" "actual: '$1'"
+        curl -sf --compressed "$server${1#"$base"}" -o "$2" || {
+            docker logs "$CONTAINER_ID" >&2 || true
+            _fail "$desc: loads $1"
+        }
+        [[ -s "$2" ]] || _fail "$desc: $1 isn't empty"
+        _pass "$desc: loads ${1#"$base"}"
+    }
+
+    _load "$base/styles/index.json" "$work/index.json"
+    _load "$base/styles/$name.json" "$style"
+
+    # Without any of these, the loops below would test nothing.
+    assert_eq "$desc: the style has sources, icons, fonts and layers" \
+        "$(jq '[.sources, .sprite, .glyphs, .layers] | all(. != null and length > 0)' "$style")" "true"
+
+    while read -r url; do
+        _load "$(sed "s/{z}/$z/; s/{x}/$x/; s/{y}/$y/" <<<"$url")" "$work/tile"
+    done < <(jq -r '.sources[].tiles[]' "$style")
+    while read -r url; do
+        for suffix in .json .png @2x.json @2x.png; do _load "$url$suffix" "$work/sprite"; done
+    done < <(jq -r '.sprite | if type == "string" then . else .[].url end' "$style")
+    glyphs=$(jq -r '.glyphs' "$style")
+    while read -r font; do
+        url="${glyphs/\{fontstack\}/$font}"
+        _load "${url/\{range\}/0-255}" "$work/glyphs"
+    done < <(jq -r '[.layers[].layout["text-font"]? // empty | .[] | strings] | unique[]' "$style")
+
+    # Nothing else in the style may be a URL that wasn't loaded above. Links
+    # to the licence and in the attribution don't count.
+    others=$(jq -r 'del(.sources[].tiles, .sources[].attribution, .sprite, .glyphs, .metadata.license) | [.. | strings | select(test("://"))] | join(" ")' "$style")
+    assert_eq "$desc: no other URL in the style" "$others" ""
+}
+
+###############################################################################
 # Shutdown behaviour
 ###############################################################################
 
